@@ -72,13 +72,13 @@ The van image can be changed to reflect your particular vehicle model and color 
 1. Enter the default AP password of `12345678`.  You should see a message that says `Connected`; you may also see something along the lines of `no internet access available`.  You can ignore this later message.
 <br>![](Images/ap_login.png)
 1. Once connected to the Van Level's hotspot, navigate your browser to `192.168.4.1/setup`.
-1. You will be asked for a login name and password.  These are the same as the AP name and password initially, and can be easily changed later.
+1. Sign in with the AP Name as the username (default `VanLevel`) and the AP password (default `12345678`).
 <br>![](Images/setup_login.png)
 1. After pressing `Sign in`, your browser should now be displaying the app setup page with the `status` tab selected:
 <br>![](Images/settings_status.png)
 1. On this page, you can change the Access Point name, IP address, and password.  It is recommended that you change the AP password (new passwords must be at least 8 characters).  You can leave the name and IP address at their default values, or change those to suit.
 1. If you make changes to any of the AP settings, after hitting `Apply`, you will need to switch to the `Other` tab and select `Reboot` to enable the changes.
-1. The setup page authorization name and password **are the same** as the AP name and password.  If you change the AP name and/or password on this page, remember the values so you can log into the device configuration later.
+1. Setup and firmware updates use the AP Name and AP password as credentials. The broadcast Wi-Fi SSID is the AP Name followed by `_nnnn`; the AP Name can be at most 27 UTF-8 bytes. Remember the new credentials after changing them.
 1. There will be an alert at the top of the page if you are using the default password.  For security reasons, it is best to change these to something uniquely yours.
 1. If you forget your AP name or password, you will no longer be able to log into the `setup` page to make changes.  If this happens, you can reset the App to the original defaults by holding down the `Boot` button on the ESP32 board for 5 seconds while the device reboots.
 
@@ -116,6 +116,7 @@ The van image can be changed to reflect your particular vehicle model and color 
 
 ![](Images/level_sensors.png)
 
+Each sensor also shows the ESP-NOW signal strength received by VanLevel in dBm. A sensor with no recent message is shown as having no recent signal.
 
 ### 7. Other
 ![](Images/settings_other.png)

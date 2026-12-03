@@ -73,6 +73,7 @@ const char* VERSION = "2.0.0b";
 #include <WiFi.h>
 #include <esp_mac.h>
 #include <esp_now.h>
+#include <esp_wifi.h>
 #include <cstring>
 #include <ESPAsyncWebServer.h>
 #include <LittleFS.h>
@@ -108,6 +109,7 @@ const char* VERSION = "2.0.0b";
 #endif
 
 // SoftAP and STA configuration
+constexpr char DEFAULT_AP_NAME[] = "VanLevel";
 constexpr char DEFAULT_AP_PASSWORD[] = "12345678";
 constexpr char DEFAULT_AP_IP[] = "192.168.4.1";
 String wsid;
@@ -196,6 +198,8 @@ struct EspNowReading {
   float obstacleThresholdMm;
   unsigned long receivedAt;
   bool received;
+  int8_t rssi;
+  bool hasRssi;
 };
 
 EspNowReading espNowReadings[256] = {};
@@ -216,6 +220,10 @@ void onEspNowReceive(const esp_now_recv_info_t *info, const uint8_t *data, int l
   espNowReadings[message.id].obstacleThresholdMm = message.obstacleThresholdMm;
   espNowReadings[message.id].receivedAt = receivedAt;
   espNowReadings[message.id].received = true;
+  espNowReadings[message.id].hasRssi = info != nullptr && info->rx_ctrl != nullptr;
+  if (espNowReadings[message.id].hasRssi) {
+    espNowReadings[message.id].rssi = info->rx_ctrl->rssi;
+  }
   portEXIT_CRITICAL(&espNowMutex);
 }
 
@@ -249,6 +257,7 @@ JSONVar getEspNowReadings() {
     readings[index]["distance"] = reading.distance;
     readings[index]["units"] = reading.units;
     if (id == 1) readings[index]["obstacleThresholdMm"] = reading.obstacleThresholdMm;
+    if (reading.hasRssi) readings[index]["rssi"] = static_cast<int>(reading.rssi);
     readings[index]["ageMs"] = age;
     readings[index]["stale"] = age >= espNowStaleDelay;
     ++index;
@@ -771,23 +780,22 @@ void setup() {
   DBG_PRINTLN(rTolerance);
 
   // Use saved AP settings when present
-  esid = preferences.getString("AP_SSID", "");
+  esid = preferences.getString("AP_SSID", DEFAULT_AP_NAME);
   epass = preferences.getString("AP_PASS", DEFAULT_AP_PASSWORD);
   String eap = preferences.getString("AP_IP", DEFAULT_AP_IP);
-  if (esid.isEmpty()) {
-    uint8_t mac[6];
-    if (esp_efuse_mac_get_default(mac) != ESP_OK) {
-      Serial.println("Failed to read factory MAC for default SoftAP SSID: Halting");
-      while (1);
-    }
-    char defaultSsid[sizeof("VanLevel_0000")];
-    snprintf(defaultSsid, sizeof(defaultSsid), "VanLevel_%02X%02X",
-             static_cast<unsigned>(mac[4]), static_cast<unsigned>(mac[5]));
-    esid = defaultSsid;
+  if (esid.isEmpty()) esid = DEFAULT_AP_NAME;
+  uint8_t mac[6];
+  if (esp_efuse_mac_get_default(mac) != ESP_OK) {
+    Serial.println("Failed to read factory MAC for SoftAP SSID: Halting");
+    while (1);
   }
+  char macSuffix[sizeof("_0000")];
+  snprintf(macSuffix, sizeof(macSuffix), "_%02X%02X",
+           static_cast<unsigned>(mac[4]), static_cast<unsigned>(mac[5]));
+  String apSsid = esid + macSuffix;
 
   DBG_PRINT("Access point SSID: ");
-  DBG_PRINTLN(esid);
+  DBG_PRINTLN(apSsid);
   DBG_PRINT("Access point PASSWORD: ");
   #ifdef HIDE_PASSWORDS
     DBG_PRINTLN( "*Hidden*");
@@ -800,8 +808,16 @@ void setup() {
   // start our SoftAP with one allowed connection
   WiFi.onEvent(WiFiEvent);
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAPsetHostname(esid.c_str());
-  if (!WiFi.softAP(esid.c_str(), epass.c_str(), 1, 0, 1))
+  esp_err_t apBandwidthResult = esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW20);
+  esp_err_t staBandwidthResult = esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW20);
+  if (apBandwidthResult != ESP_OK || staBandwidthResult != ESP_OK) {
+    Serial.printf("Failed to set 20 MHz Wi-Fi bandwidth (AP=%d, STA=%d)\n",
+                  static_cast<int>(apBandwidthResult), static_cast<int>(staBandwidthResult));
+  } else {
+    Serial.println("Wi-Fi bandwidth set to 20 MHz on AP and STA");
+  }
+  WiFi.softAPsetHostname(apSsid.c_str());
+  if (!WiFi.softAP(apSsid.c_str(), epass.c_str(), 1, 0, 1))
   {
     Serial.println("SoftAP creation failed: Halting");
     while (1);
@@ -814,7 +830,7 @@ void setup() {
   WiFi.softAPConfig(apIP, apIP, NMask);
   myIP = WiFi.softAPIP().toString();
   Serial.print("SoftAP server '");
-  Serial.print( esid);
+  Serial.print( apSsid);
   Serial.print( "' started at: ");
   Serial.println(myIP);
 
@@ -830,14 +846,12 @@ void setup() {
   });
 
   server.on("/setup", WebRequestMethod::HTTP_GET, [](AsyncWebServerRequest * request) {
-    if(!request->authenticate(esid.c_str(), epass.c_str()))
-      return request->requestAuthentication();
+    REQUIRE_AUTH(request);
     request -> send(LittleFS, "/setup.html", "text/html");
   });
 
   server.on("/setup.html", WebRequestMethod::HTTP_GET, [](AsyncWebServerRequest * request) {
-    if(!request->authenticate(esid.c_str(), epass.c_str()))
-      return request->requestAuthentication();
+    REQUIRE_AUTH(request);
     request -> send(LittleFS, "/setup.html", "text/html");
   });
 
@@ -921,9 +935,13 @@ void setup() {
       request -> send(400, "text/plain", "missing parameter");
       return;
     }
+    if (txtssid.length() > 27) {
+      request -> send(400, "text/plain", "AP Name must be no more than 27 characters.");
+      return;
+    }
     if (txtssid.length() > 0) {
       preferences.putString("AP_SSID", txtssid);
-      DBG_PRINT("Writing AP SSID :: ");
+      DBG_PRINT("Writing AP Name :: ");
       DBG_PRINTLN(txtssid);
     }
     // passwords must be at least 8 characters for WPA2; SoftAP will fail if fewer.

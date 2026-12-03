@@ -423,9 +423,16 @@
       font-weight: 700;
     }
 
-    #vehicle .additional-sensors label {
-      display: block;
+    #vehicle .sensor-option {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 16px;
       margin-bottom: 6px;
+    }
+
+    #vehicle .sensor-option span {
+      font-size: 0.9em;
     }
 
     label {
@@ -543,7 +550,8 @@
         <form>
           <div class=form-group>
             <span class="grey-text font-weight-light"> AP Name</span>
-            <input type="text" id="txtssid" class="form-control" placeholder="SSID" value="">
+            <input type="text" id="txtssid" class="form-control" placeholder="AP Name" value="">
+            <small>The Wi-Fi SSID adds the MAC suffix to this name. Maximum 27 characters.</small>
           </div>
           <div class=form-group>
             <span class="grey-text font-weight-light">AP IP</span>
@@ -680,9 +688,18 @@
           </div>
           <div class="additional-sensors">
             <h4>Additional Sensors</h4>
-            <label for="frontLidarEnabled"><input type="checkbox" id="frontLidarEnabled"> Front LiDAR</label>
-            <label for="rearLidarEnabled"><input type="checkbox" id="rearLidarEnabled"> Rear LiDAR</label>
-            <label for="undercarriageSonarEnabled"><input type="checkbox" id="undercarriageSonarEnabled"> Undercarriage SONAR</label>
+            <div class="sensor-option">
+              <label for="frontLidarEnabled"><input type="checkbox" id="frontLidarEnabled"> Front LiDAR</label>
+              <span id="frontLidarSignal">Signal: Waiting</span>
+            </div>
+            <div class="sensor-option">
+              <label for="rearLidarEnabled"><input type="checkbox" id="rearLidarEnabled"> Rear LiDAR</label>
+              <span id="rearLidarSignal">Signal: Waiting</span>
+            </div>
+            <div class="sensor-option">
+              <label for="undercarriageSonarEnabled"><input type="checkbox" id="undercarriageSonarEnabled"> Undercarriage SONAR</label>
+              <span id="undercarriageSonarSignal">Signal: Waiting</span>
+            </div>
           </div>
           <div class="text-center button-row">
             <button class="btn btn-block" type="button" id="vehicle_btn" title=Apply>Apply</button>
@@ -707,7 +724,7 @@
           <div style="margin-top: 20px;">
             <p class="small-red-left">Version:  <span id="txtver"></span></p>
             <a href="./update" class="btn btn-block update-link">Update Firmware / File System Upload</a>
-            <p class="small-red-note" style="margin-top: 8px;">Firmware Updates:  Username = AP SSID, Password = AP Password</p>
+            <p class="small-red-note" style="margin-top: 8px;">Firmware Updates:  Username = AP Name, Password = AP Password</p>
           </div>
         </div>
       </div>
@@ -788,7 +805,45 @@
       if (settings) settings.style.display = showStatic ? '' : 'none';
     }
 
+    function updateSensorSignals(readings) {
+      const sensors = [
+        [2, 'frontLidarSignal'],
+        [3, 'rearLidarSignal'],
+        [1, 'undercarriageSonarSignal']
+      ];
+      sensors.forEach(([id, elementId]) => {
+        const reading = readings.find(item => item && item.id === id);
+        let signal = 'Waiting';
+        if (reading) {
+          if (reading.stale) signal = 'No recent signal';
+          else if (Number.isFinite(reading.rssi)) signal = reading.rssi + ' dBm';
+          else signal = 'Unavailable';
+        }
+        setText(elementId, 'Signal: ' + signal);
+      });
+    }
+
+    async function pollSensorSignals() {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2000);
+      try {
+        const response = await fetch('/readings', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (!Array.isArray(data.espNow)) throw new Error('Missing sensor readings');
+        updateSensorSignals(data.espNow);
+      } catch (err) {
+        console.error('Failed to load sensor signal strengths:', err);
+        ['frontLidarSignal', 'rearLidarSignal', 'undercarriageSonarSignal']
+          .forEach(id => setText(id, 'Signal: Unavailable'));
+      } finally {
+        clearTimeout(timeout);
+        setTimeout(pollSensorSignals, 1000);
+      }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
+      pollSensorSignals();
       fetch("/setupData")
         .then(r => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -853,6 +908,10 @@
             txtssid: getValue('txtssid'),
             txtpass: getValue('txtpass')
           };
+          if (new TextEncoder().encode(apData.txtssid).length > 27) {
+            showMessage("msg-ap", "AP Name must be at most 27 characters.", "error");
+            return;
+          }
           
           fetch("/applyBtnFunction", {
             method: 'POST',

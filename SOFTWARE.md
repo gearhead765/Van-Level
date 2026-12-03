@@ -35,13 +35,13 @@ As previously mentioned, the program is structured along the lines of *Random Ne
 
 Our program sets up a local access point with the default SSID `VanLevel_nnnn`, where `nnnn` is the last four hexadecimal digits of the device's factory MAC address. The access point allows one connection at a time.
 
-During `setup()`, the firmware mounts LittleFS for web pages and static assets. It uses saved access point settings when present; otherwise it uses the MAC-based SSID and the built-in password `12345678` and IP address `192.168.4.1`.
+During `setup()`, the firmware mounts LittleFS for web pages and static assets. It uses saved access point settings when present; otherwise, the AP Name is `VanLevel`, password is `12345678`, and IP address is `192.168.4.1`. The SSID is the AP Name plus `_nnnn`, the last four hexadecimal digits of the device's factory MAC address. Setup and firmware-update authentication use the AP Name and password.
 
 At this point in the setup process, there is a 3-second pause to allow the `Boot` button on the ESP board to be pressed.  If pressed, this will erase the saved preferences in EEPROM.  Useful if you have customized the AP information and subsequently forgotten it.
 
 Next, we retrieve our AP and Wifi configuration and our calibration values from the ESP32's non-volatile EEPROM storage.  This storage area is retained across restarts and power loss.  If there are no saved values, default values are substituted.
 
-With the saved AP and Wifi information retrieved, or default values substituted, we proceed to configure our HTML query handlers.  Our Web server has two pages that it delivers to the user.  `Index` and `Setup`; both stored in the [data/](Van_Level_App/Van_Level/data/) directory.  `Index` is our default web page displaying a top-down image of a van with block heights next to the wheel locations.  `Setup` is the page where we can modify the default AP SSID and password, and/or connect to a local WiFi network, and adjust our calibration values.
+With the saved AP and Wifi information retrieved, or default values substituted, we proceed to configure our HTML query handlers.  Our Web server has two pages that it delivers to the user.  `Index` and `Setup`; both stored in the [data/](Van_Level_App/Van_Level/data/) directory.  `Index` is our default web page displaying a top-down image of a van with block heights next to the wheel locations.  `Setup` is the page where we can modify the AP Name and password, and/or connect to a local WiFi network, and adjust our calibration values.
 
 One of the query handlers is a RESTful API that is the meat of our application.  We send our lightly processed IMU data as a JSON response to registered API listeners.  The raw IMU data is converted to pitch and roll angles using floating point math to take advantage of the EPS32's built-in FPU.  These pitch and roll values are processed with a low pass filter (an Exponential Moving Average), adjusted based on the calibration settings, and then served to listeners.
 
