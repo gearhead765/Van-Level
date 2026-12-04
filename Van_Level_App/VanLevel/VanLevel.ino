@@ -83,6 +83,33 @@ const char* VERSION = "2.0.0b";
 #include <Adafruit_Sensor.h>
 #include <ElegantOTA.h>
 
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+#include <driver/temperature_sensor.h>
+temperature_sensor_handle_t chipTemperatureSensor = nullptr;
+
+void initChipTemperature() {
+  temperature_sensor_config_t config = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
+  esp_err_t result = temperature_sensor_install(&config, &chipTemperatureSensor);
+  if (result == ESP_OK) {
+    result = temperature_sensor_enable(chipTemperatureSensor);
+    if (result != ESP_OK) {
+      temperature_sensor_uninstall(chipTemperatureSensor);
+      chipTemperatureSensor = nullptr;
+    }
+  }
+  if (result != ESP_OK) Serial.printf("Chip temperature sensor initialization failed: %s\n", esp_err_to_name(result));
+}
+
+float readChipTemperature() {
+  float celsius = NAN;
+  if (chipTemperatureSensor && temperature_sensor_get_celsius(chipTemperatureSensor, &celsius) != ESP_OK) return NAN;
+  return celsius;
+}
+#else
+void initChipTemperature() {}
+float readChipTemperature() { return temperatureRead(); }
+#endif
+
 #define DEBUG_SERIAL 0
 #if DEBUG_SERIAL
   #define DBG_PRINT(...) Serial.print(__VA_ARGS__)
@@ -713,6 +740,7 @@ void WiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
 //####################################  BEGIN SETUP  ##################################
 void setup() {
   Serial.begin(115200);
+  initChipTemperature();
   readingsMutex = xSemaphoreCreateMutex();
   initSensor();
 
@@ -808,6 +836,7 @@ void setup() {
   // start our SoftAP with one allowed connection
   WiFi.onEvent(WiFiEvent);
   WiFi.mode(WIFI_AP_STA);
+  esp_wifi_set_ps(WIFI_PS_NONE);
   esp_err_t apBandwidthResult = esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW20);
   esp_err_t staBandwidthResult = esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW20);
   if (apBandwidthResult != ESP_OK || staBandwidthResult != ESP_OK) {
@@ -889,6 +918,9 @@ void setup() {
     data["r_tolerance"] = String(rTolerance, 2);
     data["wifi_state"] = wifiStatusText;
     data["wifi_channel"] = WiFi.channel();
+    float chipTemperature = readChipTemperature();
+    if (isfinite(chipTemperature)) data["chip_temperature_c"] = (double)chipTemperature;
+    else data["chip_temperature_c"] = nullptr;
     data["MAC"] = WiFi.macAddress();
     request -> send(200, "application/json", JSON.stringify(data));
   });

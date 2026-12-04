@@ -544,6 +544,10 @@
               <td>Wi-Fi Channel</td>
               <td class=text-right id="wifiChannel">Unknown</td>
             </tr>
+            <tr>
+              <td>ESP32 Chip Temperature</td>
+              <td class=text-right id="chipTemperature">Unavailable</td>
+            </tr>
           </tbody>
         </table>
         <h4>Access Point Configuration</h4>
@@ -842,6 +846,12 @@
       }
     }
 
+    function updateChipTemperature(response) {
+      const temp = response.chip_temperature_c;
+      setText('chipTemperature', Number.isFinite(temp)
+        ? `${temp.toFixed(1)} °C / ${(temp * 9 / 5 + 32).toFixed(1)} °F` : 'Unavailable');
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
       pollSensorSignals();
       fetch("/setupData")
@@ -860,6 +870,7 @@
           setText('wsid', response.wsid || "Not configured");
           applyWifiStatusDisplay(response.wifi_state || "Unknown");
           setText('wifiChannel', response.wifi_channel || "Unknown");
+          updateChipTemperature(response);
           
           setValue('txtssid', response.apname);
           setValue('txtaplan', response.myIP);
@@ -898,6 +909,18 @@
       if (wifiMode) wifiMode.addEventListener('change', toggleStaticNetworkFields);
       toggleStaticNetworkFields();
       setupClickHandlers();
+      setInterval(() => {
+        fetch('/setupData', { cache: 'no-store' })
+          .then(response => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.json();
+          })
+          .then(updateChipTemperature)
+          .catch(err => {
+            setText('chipTemperature', 'Unavailable');
+            console.error('Failed to load chip temperature:', err);
+          });
+      }, 2000);
     });
 
     function setupClickHandlers() {

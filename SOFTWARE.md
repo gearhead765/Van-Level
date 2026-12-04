@@ -8,6 +8,8 @@ HomeAssistant integration is via an embedded webpage (iframe) or a RESTful senso
 
 The `/setup` page allows configuration of the access point, Wi-Fi network, sensor calibration, van information, and firmware updates.
 
+The Status tab displays the ESP32 chip temperature in Celsius and Fahrenheit, refreshed every 2 seconds. This is an approximate internal temperature, not ambient temperature; the original ESP32's internal sensor is undocumented and may be inaccurate. On an ESP32-S3, the sensor is configured for -10 to 80 °C; out-of-range or failed readings show as unavailable.
+
 ## Setting up the Arduino Environment
 Included in the [Notes](Notes/) folder are numerous links to Arduino tutorials on the Web.  Among them are links to Rui & Sara Santos' [Random Nerd Tutorials](https://randomnerdtutorials.com/).  This application was based on their [ESP32 Web Server](https://randomnerdtutorials.com/esp32-web-server-gauges/) app.  Their pages will give you the necessary background on installing the Arduino IDE, Boards, and Libraries.  If you are not already familiar with these items, I highly recommend giving their tutorials some attention.
 
