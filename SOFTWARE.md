@@ -8,7 +8,7 @@ HomeAssistant integration is via an embedded webpage (iframe) or a RESTful senso
 
 The `/setup` page allows configuration of the access point, Wi-Fi network, sensor calibration, van information, and firmware updates.
 
-The Status tab displays the ESP32 chip temperature in Celsius and Fahrenheit, refreshed every 2 seconds. This is an approximate internal temperature, not ambient temperature; the original ESP32's internal sensor is undocumented and may be inaccurate. On an ESP32-S3, the sensor is configured for -10 to 80 °C; out-of-range or failed readings show as unavailable.
+The Status tab displays the ESP32 chip temperature in Celsius and Fahrenheit, refreshed every 2 seconds. This is an approximate internal temperature. On an ESP32-S3, the sensor is configured for -10 to 80 °C; out-of-range or failed readings show as unavailable.
 
 ## Setting up the Arduino Environment
 Included in the [Notes](Notes/) folder are numerous links to Arduino tutorials on the Web.  Among them are links to Rui & Sara Santos' [Random Nerd Tutorials](https://randomnerdtutorials.com/).  This application was based on their [ESP32 Web Server](https://randomnerdtutorials.com/esp32-web-server-gauges/) app.  Their pages will give you the necessary background on installing the Arduino IDE, Boards, and Libraries.  If you are not already familiar with these items, I highly recommend giving their tutorials some attention.
@@ -37,17 +37,17 @@ As previously mentioned, the program is structured along the lines of *Random Ne
 
 Our program sets up a local access point with the default SSID `VanLevel_nnnn`, where `nnnn` is the last four hexadecimal digits of the device's factory MAC address. The access point allows one connection at a time.
 
-During `setup()`, the firmware mounts LittleFS for web pages and static assets. It uses saved access point settings when present; otherwise, the AP Name is `VanLevel`, password is `12345678`, and IP address is `192.168.4.1`. The SSID is the AP Name plus `_nnnn`, the last four hexadecimal digits of the device's factory MAC address. Setup and firmware-update authentication use the AP Name and password.
+During `setup()`, the firmware mounts LittleFS for web pages and static assets. It uses saved access point settings when present; otherwise, the Admin Name is `VanLevel`, password is `12345678`, and IP address is `192.168.4.1`. The SSID is `VanLevel_nnnn`, where "nnnn" is the last four characters of the device's factory MAC address. Setup and firmware-update authentication use the Admin name and password.
 
 At this point in the setup process, there is a 3-second pause to allow the `Boot` button on the ESP board to be pressed.  If pressed, this will erase the saved preferences in EEPROM.  Useful if you have customized the AP information and subsequently forgotten it.
 
 Next, we retrieve our AP and Wifi configuration and our calibration values from the ESP32's non-volatile EEPROM storage.  This storage area is retained across restarts and power loss.  If there are no saved values, default values are substituted.
 
-With the saved AP and Wifi information retrieved, or default values substituted, we proceed to configure our HTML query handlers.  Our Web server has two pages that it delivers to the user.  `Index` and `Setup`; both stored in the [data/](Van_Level_App/Van_Level/data/) directory.  `Index` is our default web page displaying a top-down image of a van with block heights next to the wheel locations.  `Setup` is the page where we can modify the AP Name and password, and/or connect to a local WiFi network, and adjust our calibration values.
+With the saved AP and Wifi information retrieved, or default values substituted, we proceed to configure our HTML query handlers.  Our Web server has two pages that it delivers to the user.  `Index` and `Setup`; both stored in the [data/](Van_Level_App/VanLevel/data/) directory.  `Index` is our default web page displaying a top-down image of a van with block heights next to the wheel locations.  `Setup` is the page where we can modify the AP Name and password, and/or connect to a local WiFi network, and adjust our calibration values.
 
 One of the query handlers is a RESTful API that is the meat of our application.  We send our lightly processed IMU data as a JSON response to registered API listeners.  The raw IMU data is converted to pitch and roll angles using floating point math to take advantage of the EPS32's built-in FPU.  These pitch and roll values are processed with a low pass filter (an Exponential Moving Average), adjusted based on the calibration settings, and then served to listeners.
 
-We also establish an ESP-Now listener to accept data packets from other ESP32 devices with additional sensors.  Current devices include [Van_Lidar](https://github.com/gearhead765/Van-Lidar) and [Van_Sonic](https://github.com/gearhead765/Van-Sonic).  These devices publish rangefinder data using a common [data packet structure](<Notes/ESPNow Data Structure.txt>).  There are user selectable options for displaying this sensor information on the `Van Level` UX.
+We also establish an ESP-Now listener to accept data packets from other ESP32 devices with additional sensors.  Current devices include [VanLidar](https://github.com/gearhead765/Van-Lidar) and [VanSonic](https://github.com/gearhead765/Van-Sonic).  These devices publish rangefinder data using a common [data packet structure](<Notes/ESPNow Data Structure.txt>).  There are user selectable options for displaying this sensor information on the `Van Level` UX.
 
 With our handlers in place, we establish our WiFi connection, and then sit by and listen for requests to serve pages and data.
 

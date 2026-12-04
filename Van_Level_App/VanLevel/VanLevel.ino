@@ -136,13 +136,15 @@ float readChipTemperature() { return temperatureRead(); }
 #endif
 
 // SoftAP and STA configuration
-constexpr char DEFAULT_AP_NAME[] = "VanLevel";
-constexpr char DEFAULT_AP_PASSWORD[] = "12345678";
+constexpr char APP_NAME[] = "VanLevel";
+constexpr char DEFAULT_ADMIN_NAME[] = "VanLevel";
+constexpr char DEFAULT_ADMIN_PASSWORD[] = "12345678";
 constexpr char DEFAULT_AP_IP[] = "192.168.4.1";
+String apSsid;              // Auto-generated: APP_NAME + "_" + last 4 MAC hex digits (never changes)
+String adminName;           // Admin name for web authentication
+String adminPass;           // Admin password for web auth and AP password (doubles as AP password)
 String wsid;
 String wpass;
-String esid;
-String epass;
 String password;
 String myIP;
 String localIP;
@@ -614,8 +616,8 @@ bool getParamStr(AsyncWebServerRequest *request, const char *name, bool post, St
   return true;
 }
 
-// Setup and configuration endpoints use the AP credentials; /readings and / stay open
-#define REQUIRE_AUTH(req) if (!(req)->authenticate(esid.c_str(), epass.c_str())) return (req)->requestAuthentication()
+// Setup and configuration endpoints use the Admin credentials
+#define REQUIRE_AUTH(req) if (!(req)->authenticate(adminName.c_str(), adminPass.c_str())) return (req)->requestAuthentication()
 
 bool hasValidSavedWifiCredentials() {
   return (wsid.length() > 0 && wsid != "Not Given" && wpass.length() >= 8);
@@ -809,10 +811,12 @@ void setup() {
   DBG_PRINTLN(rTolerance);
 
   // Use saved AP settings when present
-  esid = preferences.getString("AP_SSID", DEFAULT_AP_NAME);
-  epass = preferences.getString("AP_PASS", DEFAULT_AP_PASSWORD);
-  String eap = preferences.getString("AP_IP", DEFAULT_AP_IP);
-  if (esid.isEmpty()) esid = DEFAULT_AP_NAME;
+  adminName = preferences.getString("ADMIN_NAME", DEFAULT_ADMIN_NAME);
+  adminPass = preferences.getString("ADMIN_PASS", DEFAULT_ADMIN_PASSWORD);
+  String apIp = preferences.getString("AP_IP", DEFAULT_AP_IP);
+  if (adminName.isEmpty()) adminName = DEFAULT_ADMIN_NAME;
+  
+  // Generate fixed SoftAP SSID based on APP_NAME and MAC address
   uint8_t mac[6];
   if (esp_efuse_mac_get_default(mac) != ESP_OK) {
     Serial.println("Failed to read factory MAC for SoftAP SSID: Halting");
@@ -821,18 +825,18 @@ void setup() {
   char macSuffix[sizeof("_0000")];
   snprintf(macSuffix, sizeof(macSuffix), "_%02X%02X",
            static_cast<unsigned>(mac[4]), static_cast<unsigned>(mac[5]));
-  String apSsid = esid + macSuffix;
+  apSsid = String(APP_NAME) + macSuffix;
 
   DBG_PRINT("Access point SSID: ");
   DBG_PRINTLN(apSsid);
   DBG_PRINT("Access point PASSWORD: ");
   #ifdef HIDE_PASSWORDS
-    DBG_PRINTLN( "*Hidden*");
+    DBG_PRINTLN("*Hidden*");
   #else
-    DBG_PRINTLN(epass);
+    DBG_PRINTLN(adminPass);
   #endif
   DBG_PRINT("Access point ADDRESS: ");
-  DBG_PRINTLN(eap);
+  DBG_PRINTLN(apIp);
 
   // start our SoftAP with one allowed connection
   WiFi.onEvent(WiFiEvent);
@@ -847,7 +851,7 @@ void setup() {
     Serial.println("Wi-Fi bandwidth set to 20 MHz on AP and STA");
   }
   WiFi.softAPsetHostname(apSsid.c_str());
-  if (!WiFi.softAP(apSsid.c_str(), epass.c_str(), 1, 0, 1))
+  if (!WiFi.softAP(apSsid.c_str(), adminPass.c_str(), 1, 0, 1))
   {
     Serial.println("SoftAP creation failed: Halting");
     while (1);
@@ -855,7 +859,7 @@ void setup() {
   delay(100);
 
   IPAddress apIP;
-  apIP.fromString(eap);
+  apIP.fromString(apIp);
   IPAddress NMask(255, 255, 255, 0);
   WiFi.softAPConfig(apIP, apIP, NMask);
   myIP = WiFi.softAPIP().toString();
@@ -899,12 +903,12 @@ void setup() {
   server.on("/setupData", WebRequestMethod::HTTP_GET, [](AsyncWebServerRequest * request) {
     REQUIRE_AUTH(request);
     JSONVar data;
-    data["default_pass"] = (epass == DEFAULT_AP_PASSWORD);
+    data["default_pass"] = (adminPass == DEFAULT_ADMIN_PASSWORD);
     data["ver"] = String(VERSION);
     data["myIP"] = myIP;
     data["localIP"] = localIP;
     data["wsid"] = wsid;
-    data["apname"] = esid;
+    data["apname"] = adminName;
     data["p_offset"] = String(pOffset);
     data["p_invert"] = String(pInvert);
     data["r_offset"] = String(rOffset);
@@ -963,34 +967,32 @@ void setup() {
 
   server.on("/applyBtnFunction", WebRequestMethod::HTTP_POST, [](AsyncWebServerRequest * request) {
     REQUIRE_AUTH(request);
-    DBG_PRINTLN( "Assigning AP");
-    String txtssid, txtpass, txtaplan;
-    if (!getParamStr(request, "txtssid", true, txtssid) || !getParamStr(request, "txtpass", true, txtpass)
+    DBG_PRINTLN("Assigning Admin credentials and AP configuration");
+    String adminNameStr, adminPassStr, txtaplan;
+    if (!getParamStr(request, "admin_name", true, adminNameStr) || !getParamStr(request, "admin_pass", true, adminPassStr)
         || !getParamStr(request, "txtaplan", true, txtaplan)) {
       request -> send(400, "text/plain", "missing parameter");
       return;
     }
-    if (txtssid.length() > 27) {
-      request -> send(400, "text/plain", "AP Name must be no more than 27 characters.");
-      return;
-    }
-    if (txtssid.length() > 0) {
-      preferences.putString("AP_SSID", txtssid);
-      DBG_PRINT("Writing AP Name :: ");
-      DBG_PRINTLN(txtssid);
+    if (adminNameStr.length() > 0) {
+      preferences.putString("ADMIN_NAME", adminNameStr);
+      adminName = adminNameStr;
+      DBG_PRINT("Writing Admin Name :: ");
+      DBG_PRINTLN(adminNameStr);
     }
     // passwords must be at least 8 characters for WPA2; SoftAP will fail if fewer.
-    if (txtpass.length() > 7) {
-      preferences.putString("AP_PASS", txtpass);
-      DBG_PRINT("Writing AP PASSWORD :: ");
+    if (adminPassStr.length() > 7) {
+      preferences.putString("ADMIN_PASS", adminPassStr);
+      adminPass = adminPassStr;
+      DBG_PRINT("Writing Admin/AP Password :: ");
       #ifdef HIDE_PASSWORDS
-        DBG_PRINTLN( "*Hidden*");
+        DBG_PRINTLN("*Hidden*");
       #else
-        DBG_PRINTLN(txtpass);
+        DBG_PRINTLN(adminPassStr);
       #endif
     } else {
-      DBG_PRINT("New AP Password, \"");
-      DBG_PRINT(txtpass);
+      DBG_PRINT("New Admin/AP Password, \"");
+      DBG_PRINT(adminPassStr);
       DBG_PRINTLN("\", too short, not saved");
     }
     if (txtaplan.length() > 0) {
@@ -1245,8 +1247,8 @@ void setup() {
   publishReadings(); // so /readings has valid data before the first loop() publish
   server.begin(); // start the webserver for the Access Point and Station
   
-  // start the OTA service using our SoftAP credentials
-  ElegantOTA.begin(&server, esid.c_str(), epass.c_str());
+  // start the OTA service using our admin credentials
+  ElegantOTA.begin(&server, adminName.c_str(), adminPass.c_str());
 
   Serial.println("Startup complete");
 }

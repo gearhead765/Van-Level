@@ -35,9 +35,9 @@ The first step is to turn on [packages](https://www.home-assistant.io/docs/confi
 ```
 You may need to create the directory `packages/` under your Home Assistant's `config/` directory if it doesn't already exist.
 ### The Van Image
-Create the `www/` directory under `config/` if it does not already exist and copy the [van picture](Van_Level_App/Van_Level/HomeAssistant/van_top_view.png) into the `config/www/` directory.
+Create the `www/` directory under `config/` if it does not already exist and copy the [van picture](Van_Level_App/VanLevel/HomeAssistant/van_top_view.png) into the `config/www/` directory.
 ### The REST sensor
-Place the [van_leveling.yaml](Van_Level_App/Van_Level/HomeAssistant/van_leveling.yaml) file into the `/config/packages/` directory in Home Assistant.  There is only a single edit to this file needed to customize it to your specific installation. At the top of the file you will see the following:
+Place the [van_leveling.yaml](Van_Level_App/VanLevel/HomeAssistant/van_leveling.yaml) file into the `/config/packages/` directory in Home Assistant.  There is only a single edit to this file needed to customize it to your specific installation. At the top of the file you will see the following:
 
 ```
 rest:
