@@ -55,8 +55,8 @@
         Press [Ctrl] + [Shift] + [P] to open the command palette.
         Select "Upload Little FS to Pico/ESP8266/ESP32".
       You'll get an error because there isn't any ESP32 board connected – don't worry,
-      it will still create a .bin file from the data folder.  In the debugging window you'll
-      see the .littlefs.bin file location.  Probably in "C:\Users\<username>\AppData\Local\Temp\".
+      it will still create a .bin file from the data folder.  In the debugging window
+      you'll see the .littlefs.bin file location.  Probably in "C:\Users\<username>\AppData\Local\Temp\".
 
 ********************************************************************************************
 
@@ -67,7 +67,7 @@
 	    permission notice shall be included in all copies or substantial portions of the Software.
 
 *******************************************************************************************/
-const char* VERSION = "2.0.0b";
+const char* VERSION = "2.0.0c";
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -588,9 +588,10 @@ String getSensorReadings() {
 // Build the readings JSON and store it for /readings; returns the same JSON for the event stream
 String publishReadings() {
   String json = getSensorReadings();
-  xSemaphoreTake(readingsMutex, portMAX_DELAY);
-  latestReadings = json;
-  xSemaphoreGive(readingsMutex);
+  if (xSemaphoreTake(readingsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+    latestReadings = json;
+    xSemaphoreGive(readingsMutex);
+  }
   return json;
 }
 
@@ -886,9 +887,11 @@ void setup() {
 
   // server callback for RESTful IMU update readings
   server.on( "/readings", WebRequestMethod::HTTP_GET, [](AsyncWebServerRequest *request){
-    xSemaphoreTake(readingsMutex, portMAX_DELAY);
-    String json = latestReadings;
-    xSemaphoreGive(readingsMutex);
+    String json = "{}";
+    if (xSemaphoreTake(readingsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+      json = latestReadings;
+      xSemaphoreGive(readingsMutex);
+    }
     request->send( 200, "application/json", json);
   });
 
