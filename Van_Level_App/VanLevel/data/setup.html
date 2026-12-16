@@ -923,6 +923,42 @@
       }, 2000);
     });
 
+    async function scanWifi() {
+      const button = $('#scan_wifi');
+      button.disabled = true;
+      showMessage("msg-network", "Scanning for WiFi networks...", "info");
+      try {
+        let networks;
+        for (let attempt = 0; attempt < 20; ++attempt) {
+          const response = await fetch("/scanWifi");
+          if (!response.ok) throw new Error(await response.text() || 'WiFi scan request failed.');
+          const result = await response.json();
+          if (Array.isArray(result)) {
+            networks = result;
+            break;
+          }
+          if (!result || !result.scanning) throw new Error('Unexpected WiFi scan response');
+          await new Promise(resolve => setTimeout(resolve, 1500));
+        }
+        if (!networks) throw new Error('WiFi scan timed out.');
+        const drpWLAN = $('#drpWLAN');
+        if (drpWLAN) {
+          drpWLAN.innerHTML = '';
+          networks.forEach(item => {
+            const option = document.createElement('option');
+            option.value = item.ssid;
+            option.textContent = item.ssid;
+            drpWLAN.appendChild(option);
+          });
+        }
+        showMessage("msg-network", networks.length ? "WiFi scan complete." : "No WiFi networks found.", "info");
+      } catch (err) {
+        showMessage("msg-network", "Could not scan for WiFi networks. " + err.message, "error");
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     function setupClickHandlers() {
       document.addEventListener('click', (e) => {
         if (e.target.id === 'apply_btn') {
@@ -949,35 +985,7 @@
         }
         
         if (e.target.id === 'scan_wifi') {
-          showMessage("msg-network", "Scanning for WiFi networks...", "info");
-          const pollScan = () => {
-            fetch("/scanWifi")
-              .then(r => {
-                if (!r.ok) throw new Error('WiFi scan request failed');
-                return r.json();
-              })
-              .then(response => {
-                if (Array.isArray(response)) {
-                  const drpWLAN = $('#drpWLAN');
-                  if (drpWLAN) {
-                    drpWLAN.innerHTML = '';
-                    response.forEach(item => {
-                      const option = document.createElement('option');
-                      option.value = item.ssid;
-                      option.textContent = item.ssid;
-                      drpWLAN.appendChild(option);
-                    });
-                  }
-                  showMessage("msg-network", response.length ? "WiFi scan complete." : "No WiFi networks found.", "info");
-                } else if (response && response.scanning) {
-                  setTimeout(pollScan, 1500);
-                } else {
-                  throw new Error('Unexpected WiFi scan response');
-                }
-              })
-              .catch(err => showMessage("msg-network", "Could not scan for WiFi networks. Please try again.", "error"));
-          };
-          pollScan();
+          scanWifi();
         }
         
         if (e.target.id === 'cal_btn') {

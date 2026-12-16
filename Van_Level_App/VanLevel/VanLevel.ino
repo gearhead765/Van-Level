@@ -82,6 +82,7 @@ const char* VERSION = "2.0.0c";
 #include <Math.h>
 #include <Adafruit_Sensor.h>
 #include <ElegantOTA.h>
+#include "WifiScanCoordinator.h"
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
 #include <driver/temperature_sensor.h>
@@ -182,6 +183,7 @@ volatile bool wifiApplyPending = false; // set by the setup page; loop() reloads
 // Webserver pieces
 AsyncWebServer server(80);
 AsyncEventSource events("/events");
+WifiScanCoordinator wifiScan;
 
 // The AP stays up in AP+STA mode at all times so setup is always reachable;
 // the STA side retries the saved credentials indefinitely.
@@ -935,34 +937,7 @@ void setup() {
   // starts an async scan on the first call; the page polls until it gets the result array
   server.on("/scanWifi", WebRequestMethod::HTTP_GET, [](AsyncWebServerRequest * request) {
     REQUIRE_AUTH(request);
-    int n = WiFi.scanComplete();
-    if (n == WIFI_SCAN_FAILED) {
-      DBG_PRINTLN("Scanning Wifi");
-      WiFi.scanNetworks(true);
-      request -> send(202, "application/json", "{\"scanning\":true}");
-      return;
-    }
-    if (n == WIFI_SCAN_RUNNING) {
-      request -> send(202, "application/json", "{\"scanning\":true}");
-      return;
-    }
-    if (n == 0) {
-      WiFi.scanDelete();
-      request -> send(200, "application/json", "[]");
-      return;
-    }
-    JSONVar list;
-    for (int i = 0; i < n; ++i) {
-      JSONVar net;
-      net["rssi"] = WiFi.RSSI(i);
-      net["ssid"] = WiFi.SSID(i);
-      net["bssid"] = WiFi.BSSIDstr(i);
-      net["channel"] = WiFi.channel(i);
-      net["secure"] = (int)WiFi.encryptionType(i);
-      list[i] = net;
-    }
-    WiFi.scanDelete();
-    request -> send(200, "application/json", JSON.stringify(list));
+    wifiScan.handleRequest(request);
   });
 
   server.on("/applyBtnFunction", WebRequestMethod::HTTP_POST, [](AsyncWebServerRequest * request) {
@@ -1244,6 +1219,10 @@ void setup() {
   WiFi.setSleep(false);
   initEspNow();
 
+  if (!wifiScan.begin()) {
+    Serial.println("Failed to initialize Wi-Fi scan coordinator: Halting");
+    while (1) delay(1000);
+  }
   publishReadings(); // so /readings has valid data before the first loop() publish
   server.begin(); // start the webserver for the Access Point and Station
   
@@ -1265,11 +1244,14 @@ void loop() {
   }
   
   // keep retrying the saved WiFi while the AP stays available
-  if (wifiApplyPending) {
+  wifiScan.lock();
+  wifiScan.update(hasValidSavedWifiCredentials());
+  if (wifiApplyPending && !wifiScan.busy()) {
     wifiApplyPending = false;
     applyWifiSettings();
   }
-  retryWifiStaConnection();
+  if (!wifiScan.busy()) retryWifiStaConnection();
+  wifiScan.unlock();
   
   // poll IMU at the sensor bandwidth rate
   if ((micros() - lastSensorReadTime) >= sensorReadDelay) {
